@@ -1,0 +1,64 @@
+trigger: none
+
+schedules:
+- cron: "30 10 * * Mon-Fri"
+  displayName: "Weekdays 07:30 BRT (10:30 UTC)"
+  branches:
+    include:
+    - main
+  always: true
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+  - group: Azure-VM-Z98295D01VM1
+
+jobs:
+- job: IsTodayBankHoliday
+  steps:
+  - task: PowerShell@2
+    name: BankHolidayPwsh
+    displayName: 'IsTodayBankHoliday?'
+    env:
+      API_URL: '$(API_URL)'
+    inputs:
+      targetType: 'filePath'
+      filePath: '$(System.DefaultWorkingDirectory)\scripts\bank-holidays.ps1'
+
+- job: IsTodayVolvoBankHoliday
+  steps:
+  - task: PowerShell@2
+    name: VolvoBankHolidayPwsh
+    displayName: 'IsTodayVolvoBankHoliday?'
+    env:
+      SYSTEM_DEFAULT_WORKING_DIRECTORY: '$(System.DefaultWorkingDirectory)\calendars\'
+    inputs:
+      targetType: 'filePath'
+      filePath: '$(System.DefaultWorkingDirectory)\scripts\volvo-bank-holidays.ps1'
+
+- job: StartAzureVM
+  dependsOn: 
+  - IsTodayBankHoliday
+  - IsTodayVolvoBankHoliday
+  condition:  and(succeeded(), eq(dependencies.IsTodayBankHoliday.outputs['BankHolidayPwsh.BankHoliday'], 'false')
+      , eq(dependencies.IsTodayVolvoBankHoliday.outputs['VolvoBankHolidayPwsh.VolvoBankHoliday'], 'false'))
+  steps:
+  - task: AzurePowerShell@5
+    displayName: 'Start Azure VM'
+    inputs:
+      azureSubscription: '$(ServiceConnection)'
+      ScriptType: 'InlineScript'
+      Inline: |
+
+        Write-Host "Starting VM $(VMName) in resource group $(ResourceGroupName)..."
+
+        Start-AzVM -ResourceGroupName $(ResourceGroupName) -Name $(VMName)
+
+        Write-Host "Getting VM $(VMName) status..."
+
+        $vm = Get-AzVM -ResourceGroupName $(ResourceGroupName) -Name $(VMName) -Status
+        $vm.Statuses | Where-Object { $_.Code -like "PowerState*" }
+
+      azurePowerShellVersion: 'LatestVersion'
+      pwsh: true

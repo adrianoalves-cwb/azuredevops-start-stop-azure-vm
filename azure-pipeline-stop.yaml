@@ -1,0 +1,37 @@
+trigger: none
+
+schedules:
+- cron: "0 21 * * *"
+  displayName: "Everyday 18:00 BRT (21:00 UTC)"
+  branches:
+    include:
+    - main
+  always: true
+
+pool:
+  vmImage: 'windows-latest'
+
+variables:
+  - group: Azure-VM-Z98295D01VM1
+
+jobs:
+- job: StopAzureVM
+  steps:
+  - task: AzurePowerShell@5
+    displayName: 'Stop Azure VM'
+    inputs:
+      azureSubscription: '$(ServiceConnection)'
+      ScriptType: 'InlineScript'
+      Inline: |
+
+        Write-Host "Stoping VM $(VMName) in resource group $(ResourceGroupName)..."
+
+        Stop-AzVM -ResourceGroupName $(ResourceGroupName) -Name $(VMName) -Force
+
+        Write-Host "Getting VM $(VMName) status..."
+
+        $vm = Get-AzVM -ResourceGroupName $(ResourceGroupName) -Name $(VMName) -Status
+        $vm.Statuses | Where-Object { $_.Code -like "PowerState*" }
+
+      azurePowerShellVersion: 'LatestVersion'
+      pwsh: true
